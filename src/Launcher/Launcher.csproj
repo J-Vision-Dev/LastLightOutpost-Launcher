@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>LastLightLauncher</AssemblyName>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Core/Core.csproj"/>
+    <Resource Include="background.png"/>
+    <EmbeddedResource Include="../Fake/bin/demo/LastLight.exe" LogicalName="fake.exe" Condition="Exists('../Fake/bin/demo/LastLight.exe')"/>
+    <Compile Include="../Tests/Server.cs" Link="DemoServer.cs"/>
+    <EmbeddedResource Include="../../licenses/*.txt"/>
+    <EmbeddedResource Include="settings.json" LogicalName="LastLightLauncher.settings.json"/>
+    <EmbeddedResource Include="../../PATCH NOTES - Unreal.md" LogicalName="notes.md"/>
+  </ItemGroup>
+</Project>

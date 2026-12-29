@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>release</AssemblyName>
+    <OutputType>Exe</OutputType>
+    
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Core/Core.csproj"/>
+    <EmbeddedResource Include="../../licenses/*.txt"/>
+    
+  </ItemGroup>
+</Project>
