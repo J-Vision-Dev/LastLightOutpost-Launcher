@@ -49,7 +49,7 @@ public static class Program
         }
         var url=Environment.GetEnvironmentVariable("TEST_URL")!;
         string file=Path.Combine(Path.GetDirectoryName(here)!,"github",Manifest.Exe);
-        var m=new Manifest(1,"0.0.1","2026-01-01",new("1.0.1",Safe.Hash(file)),"LastLight.exe",null,[],[],[]);
+        var m=new Manifest(2,"0.0.1","2026-01-01",new("1.0.1",Safe.Hash(file)),"LastLight.exe",null,[],[],null,[]);
         using var transfer=new Transfer(true);
         return Upgrade.Try(transfer,m,url+"/"+Manifest.Exe,()=>{},()=>{},default).GetAwaiter().GetResult()?0:1;
     }

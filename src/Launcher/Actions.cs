@@ -16,7 +16,7 @@ public partial class MainWindow
         var box=new StackPanel{Margin=new(24)};
         box.Children.Add(new TextBlock{Text=title,FontSize=22,FontWeight=FontWeights.SemiBold,TextWrapping=TextWrapping.Wrap,Margin=new(0,0,0,14)});
         if(text!="")box.Children.Add(Label(text));
-        var win=new Window{Owner=this,Title=title,Width=Math.Min(450,SystemParameters.WorkArea.Width),MaxHeight=SystemParameters.WorkArea.Height,
+        var win=new Window{Owner=this,Icon=Icon,Title=title,Width=Math.Min(450,SystemParameters.WorkArea.Width),MaxHeight=SystemParameters.WorkArea.Height,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,SizeToContent=SizeToContent.Height,ResizeMode=ResizeMode.NoResize,
             Foreground=Foreground,Background=new SolidColorBrush(Color.FromRgb(17,30,27)),Content=new ScrollViewer{Content=box,VerticalScrollBarVisibility=ScrollBarVisibility.Auto}};
         return(win,box);
@@ -49,16 +49,23 @@ public partial class MainWindow
         box.Children.Add(Btn("Copy details",()=>{try{Clipboard.SetText(details);}catch{box.Children.Add(Label(details));}}));
         box.Children.Add(Btn("Close",()=>win.Close(),true));win.ShowDialog();
     }
-    bool Access(string source){
-        var origin=new Uri(source).GetLeftPart(UriPartial.Authority);
-        var (win,box)=Dialog("Enter access code","Only use the address from your invitation. Windows will protect the code for this server.\n\n"+origin);
-        var user=new TextBox{Padding=new(8),Margin=new(0,0,0,10)};
-        var pass=new PasswordBox{Padding=new(8)};
-        box.Children.Add(Label("User name"));box.Children.Add(user);
-        box.Children.Add(Label("Access code"));box.Children.Add(pass);
-        win.Loaded+=(_,_)=>user.Focus();
-        if(!Ask(win,box,"Continue")||user.Text.Length==0||user.Text.Contains(':')||pass.Password.Length==0)return false;
-        vault.Forget(origin);vault.Set(origin,user.Text+":"+pass.Password);pass.Clear();return true;
+    // Turns the typed or remembered code into the key. Slow on purpose, so it runs beside the window.
+    async Task<bool> Unlock(LockInfo info,bool ask){
+        string? code=ask?null:vault.Get(repo);
+        if(code==null){
+            var (win,box)=Dialog("Enter access code","The game is only for invited friends. You got the code with your invitation. You type it once, and Windows keeps it safe on this PC.");
+            var text=new TextBox{Padding=new(8),FontSize=16,FontFamily=new FontFamily("Consolas"),CharacterCasing=CharacterCasing.Upper};
+            box.Children.Add(text);win.Loaded+=(_,_)=>text.Focus();
+            if(!Ask(win,box,"Continue"))return false;
+            code=text.Text;
+        }
+        Locker? key=null;
+        try{key=await Task.Run(()=>new Locker(code,info.Rounds));}catch(AccessDenied){}
+        if(key?.Fits(info)!=true){
+            vault.Forget(repo);
+            return Confirm("That code does not fit",new AccessDenied().Message,"Try again")&&await Unlock(info,true);
+        }
+        vault.Forget(repo);vault.Set(repo,Locker.Tidy(code));network.Key=key;return true;
     }
     async void Settings_Click(object s,RoutedEventArgs e){
         if(busy)return;
@@ -71,10 +78,7 @@ public partial class MainWindow
             box.Children.Add(Label("Local test version. Choose a higher version to try an update. Patch notes show the real game's history."));
             box.Children.Add(version);version.IsEnabled=engine.PendingJob==null;
         }else if(latest!=null){
-            box.Children.Add(Btn("Forget access codes",()=>{
-                foreach(var source in latest.Sources)vault.Forget(new Uri(source).GetLeftPart(UriPartial.Authority));
-                win.Close();
-            }));
+            box.Children.Add(Btn("Forget the access code",()=>{vault.Forget(repo);network.Key=null;win.Close();}));
         }
         if(!Ask(win,box,"Save"))return;
         await Run(async t=>{
@@ -107,27 +111,13 @@ public partial class MainWindow
     }
     async Task Download(Manifest game,string folder,string action){
         await Run(async token=>{
-            bool asked=false;
-            while(true){
-                var plan=await Task.Run(()=>engine.PlanFor(game,folder,token),token);
-                if(plan.Free<plan.Required)throw new SpaceError();
-                if(!asked){
-                    var msg=$"{folder}\n\nGame size     {Units(game.Files.Sum(f=>f.Size))}\nDownload     {Units(plan.DownloadSize)}\nSpace needed now     {Units(plan.Required)}\nFree space     {Units(plan.Free)}\n\nSaves stay in place.";
-                    if(action=="Repair"&&plan.Changed.Length==0){Confirm("Everything checks out","No files need repair. Saves are unchanged.","Done");return;}
-                    if(!Confirm(action+" v"+game.Game,msg,action))return;
-                }
-                if(!demo&&!asked&&plan.DownloadSize>0&&game.Sources.Length==1&&vault.Get(new Uri(game.Sources[0]).GetLeftPart(UriPartial.Authority))==null){
-                    if(!Access(game.Sources[0]))return;
-                    asked=true;
-                }
-                try{await Task.Run(()=>engine.Apply(plan,token),token);break;}
-                catch(AccessDenied)when(!demo){
-                    if(asked&&!Confirm("Access code refused",new AccessDenied().Message,"Try again"))return;
-                    var source=game.Sources.FirstOrDefault(s=>vault.Get(new Uri(s).GetLeftPart(UriPartial.Authority))==null)??game.Sources[0];
-                    if(!Access(source))return;
-                    asked=true;
-                }
-            }
+            var plan=await Task.Run(()=>engine.PlanFor(game,folder,token),token);
+            if(plan.Free<plan.Required)throw new SpaceError();
+            var msg=$"{folder}\n\nGame size     {Units(game.Files.Sum(f=>f.Size))}\nDownload     {Units(plan.DownloadSize)}\nSpace needed now     {Units(plan.Required)}\nFree space     {Units(plan.Free)}\n\nSaves stay in place.";
+            if(action=="Repair"&&plan.Changed.Length==0){Confirm("Everything checks out","No files need repair. Saves are unchanged.","Done");return;}
+            if(!Confirm(action+" v"+game.Game,msg,action))return;
+            if(game.Lock is {} info&&plan.DownloadSize>0&&network.Key?.Fits(info)!=true&&!await Unlock(info,false))return;
+            await Task.Run(()=>engine.Apply(plan,token),token);
         },true);
     }
     async void Play_Click(object s,RoutedEventArgs e){

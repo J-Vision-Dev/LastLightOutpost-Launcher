@@ -120,6 +120,7 @@ public sealed class Installer
         Idle();
         var w=plan.Work;Validate(w);
         if(FreeSpace(w.Root)<plan.Required)throw new SpaceError();
+        if(plan.Download.Length>0&&(w.Game.Lock==null?net.Key!=null:net.Key?.Fits(w.Game.Lock)!=true))throw new AccessDenied();
         // A previous cleanup or interrupted rollback must finish before a new journal is written.
         if(File.Exists(Log))throw new IOException("Restart the launcher to recover the last transaction.");
         if(PendingJob==null&&Directory.Exists(Stage(w)))throw new IOException("Staging folder is already in use.");

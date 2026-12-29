@@ -17,6 +17,12 @@ public record News(string Version,string Date,string Body);
 public record Preferences(int Limit,int TestVersion,string? Prereq);
 public partial class MainWindow:Window
 {
+    // LOCAL_FEED is a test build: the real launcher, but its release lies on this computer.
+#if LOCAL_FEED
+    const bool Try=true;const string Host="http://127.0.0.1:47862";
+#else
+    const bool Try=false;const string Host="";
+#endif
     readonly bool demo;
     readonly string data,repo;
     readonly Transfer network;
@@ -30,7 +36,7 @@ public partial class MainWindow:Window
     string PrefsPath=>Path.Combine(data,"settings.json");
     string LatestPath=>Path.Combine(data,"latest.json");
     string NotesPath=>Path.Combine(data,"notes.json");
-    string BaseUrl=>demo?local!.Url:"https://github.com/"+repo+"/releases/latest/download";
+    string BaseUrl=>Try?Host:demo?local!.Url:"https://github.com/"+repo+"/releases/latest/download";
     string LocalSaves=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"LastLight","Saved");
     CancellationTokenSource? job;
     volatile ProgressInfo? progress;
@@ -39,9 +45,8 @@ public partial class MainWindow:Window
         InitializeComponent();
         repo=settings.Repository;demo=repo=="OWNER/REPO";
         if(!demo)Safe.Repository(repo);
-        data=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),demo?"LastLightLauncher-Demo":"LastLightLauncher");
-        vault=new(data);network=new(demo){Report=p=>progress=p};
-        if(!demo){network.Credentials=vault.Get;network.Forget=vault.Forget;}
+        data=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),Try?"LastLightLauncher-Try":demo?"LastLightLauncher-Demo":"LastLightLauncher");
+        vault=new(data);network=new(demo||Try){Report=p=>progress=p};
         news=Embedded();
         SizeChanged+=(_,_)=>Layout();
         if(preview)return;
@@ -49,13 +54,13 @@ public partial class MainWindow:Window
         Loaded+=async(_,_)=>{
             Layout();
             await Run(async token=>{
-                engine=new Installer(data,network,demo);
+                engine=new Installer(data,network,demo||Try);
                 if(File.Exists(PrefsPath))prefs=Safe.Read<Preferences>(PrefsPath);
                 network.LimitMiB=prefs.Limit;
                 if(demo)local=new Demo(Path.Combine(data,"demo-server"));
                 else{
                     if(File.Exists(NotesPath))try{news=Safe.Read<List<News>>(NotesPath);}catch(JsonException){}
-                    if(File.Exists(LatestPath))try{var m=Safe.Read<Manifest>(LatestPath);m.Check();latest=m;}catch(Exception){}
+                    if(File.Exists(LatestPath))try{var m=Safe.Read<Manifest>(LatestPath);m.Check(Try);latest=m;}catch(Exception){}
                 }
                 UpdateUI();Upgrade.Ready();
                 await Check(token,false);

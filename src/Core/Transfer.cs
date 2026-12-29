@@ -1,18 +1,16 @@
 using System.Diagnostics;
 using System.Net;
-using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 
 namespace Outpost;
-public sealed class AccessDenied():Exception("Your access code was not accepted. Ask the person who invited you.");
+public sealed class AccessDenied():Exception("This access code does not fit. Check it, or ask the person who invited you.");
 public sealed record ProgressInfo(string Step,long Done,long Total,double Rate=0);
 public sealed class Transfer(bool local=false):IDisposable
 {
     readonly HttpClient http=new(new HttpClientHandler {AllowAutoRedirect=false,UseCookies=false})
         {Timeout=TimeSpan.FromSeconds(35)};
-    public Func<string,string?> Credentials {get;set;}=_=>null;
-    public Action<string> Forget {get;set;}=_=>{};
+    public Locker? Key {get;set;}
     public Action<ProgressInfo> Report {get;set;}=_=>{};
     public volatile int LimitMiB;
     readonly Stopwatch elapsed=new();
@@ -40,19 +38,13 @@ public sealed class Transfer(bool local=false):IDisposable
         for(int i=0;i<6;i++){
             token.ThrowIfCancellationRequested();
             var uri=new Uri(url);
-            if(part)Safe.Address(url,local);
-            else if(i==0)Safe.Address(uri.GetLeftPart(UriPartial.Path),local);
-            else if(uri.Scheme!="https"||uri.UserInfo!="")throw new InvalidDataException("Unsafe redirect.");
+            if(i==0)Safe.Address(uri.GetLeftPart(UriPartial.Path),local);
+            else if(!(uri.Scheme=="https"||local&&uri.IsLoopback)||uri.UserInfo!="")throw new InvalidDataException("Unsafe redirect.");
             using var req=new HttpRequestMessage(HttpMethod.Get,uri);
             req.Headers.UserAgent.ParseAdd("LastLightLauncher/1.0");
-            if(part && Credentials(uri.GetLeftPart(UriPartial.Authority)) is string code)
-                req.Headers.Authorization=new AuthenticationHeaderValue("Basic",Convert.ToBase64String(Encoding.UTF8.GetBytes(code)));
             var res=await http.SendAsync(req,HttpCompletionOption.ResponseHeadersRead,token);
-            if(!part && (int)res.StatusCode is >=300 and <400 && res.Headers.Location!=null){
+            if((int)res.StatusCode is >=300 and <400 && res.Headers.Location!=null){
                 url=new Uri(uri,res.Headers.Location).AbsoluteUri;res.Dispose();continue;
-            }
-            if(part && res.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden){
-                res.Dispose();Forget(uri.GetLeftPart(UriPartial.Authority));throw new AccessDenied();
             }
             if(res.StatusCode!=HttpStatusCode.OK){
                 var status=res.StatusCode;res.Dispose();throw new HttpRequestException("Download unavailable.",null,status);
@@ -94,7 +86,8 @@ public sealed class Transfer(bool local=false):IDisposable
         }catch{if(File.Exists(path)&&!File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))File.Delete(path);throw;}
     }
     public async Task Fetch(Part p,string[] sources,string path,CancellationToken token){
-        Exception? last=null;bool denied=false;
+        Exception? last=null;
+        string name=Key is {} k?k.Name(p.Sha256):Safe.Key(p.Sha256);
         for(int pass=0;pass<3;pass++){
             foreach(var source in sources){
                 token.ThrowIfCancellationRequested();
@@ -102,16 +95,19 @@ public sealed class Transfer(bool local=false):IDisposable
                 try{
                     Safe.NoLink(tmp);File.Delete(tmp);
                     await using(var dest=Safe.Create(tmp))
-                        await Receive(source.TrimEnd('/')+"/"+Safe.Key(p.Sha256),dest,p.Size,true,token);
+                        await Receive(source.TrimEnd('/')+"/"+name,dest,p.Size+(Key==null?0:Locker.Extra),true,token);
+                    if(Key!=null){    // a part that has arrived is unlocked to the end, even when somebody pauses now
+                        var plain=Key.Open(p.Sha256,await File.ReadAllBytesAsync(tmp));
+                        await File.WriteAllBytesAsync(tmp,plain);
+                    }
                     if(!Safe.Matches(tmp,p.Size,p.Sha256))throw new InvalidDataException("A downloaded part failed verification.");
                     File.Move(tmp,path,true);return;
-                }catch(Exception ex)when(!token.IsCancellationRequested && ex is HttpRequestException or IOException or InvalidDataException or AccessDenied or OperationCanceledException){
+                }catch(Exception ex)when(!token.IsCancellationRequested && ex is HttpRequestException or IOException or InvalidDataException or OperationCanceledException){
                     if(ex is IOException && (ex.HResult&65535) is 112 or 39)throw;
-                    last=ex;denied|=ex is AccessDenied;
+                    last=ex;
                     if(File.Exists(tmp)){lock(gate)bytes=Math.Max(0,bytes-new FileInfo(tmp).Length);}
                 }finally{Safe.NoLink(tmp);File.Delete(tmp);}
             }
-            if(denied)throw new AccessDenied();
             if(pass<2)await Task.Delay(500*(pass+1),token);
         }
         throw last!;

@@ -13,7 +13,8 @@ public static class Pack
             else yield return rel;
         }
     }
-    public static Manifest Prepare(string game,string version,string notes,string[] sources,string launcher,string output,bool local=false){
+    public static Manifest Prepare(string game,string version,string notes,string[] sources,string launcher,string output,Locker? key,bool local=false){
+        if(key==null&&!local)throw new InvalidDataException("A release needs its access code.");
         game=Safe.Root(game);output=Safe.Root(output);
         if(Safe.Within(game,output)||Safe.Within(output,game)||Directory.Exists(output)&&Directory.EnumerateFileSystemEntries(output).Any())
             throw new IOException("Use a new output folder separate from the packaged game.");
@@ -33,17 +34,17 @@ public static class Pack
                 var bytes=buffer.AsSpan(0,n);
                 hash.AppendData(bytes);
                 string id=Convert.ToHexStringLower(SHA256.HashData(bytes));
-                var file=Safe.At(output,"nas/"+Safe.Key(id));
-                if(!File.Exists(file)){using var dest=Safe.Create(file);dest.Write(bytes);}
+                var file=Safe.At(output,Locker.Place(key,id));
+                if(!File.Exists(file)){using var dest=Safe.Create(file);dest.Write(key==null?bytes:key.Close(id,bytes));}
                 parts.Add(new(id,n));
             }
             files.Add(new(rel,input.Length,Convert.ToHexStringLower(hash.GetHashAndReset()),parts.ToArray()));
         }
         var exe=Path.Combine(github,Manifest.Exe);
         File.Copy(launcher,exe);File.Copy(notes,Path.Combine(github,"notes.md"));
-        Manifest m=new(1,version,DateTime.UtcNow.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture),
+        Manifest m=new(2,version,DateTime.UtcNow.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture),
             new(Safe.VersionOf(exe),Safe.Hash(exe)),"LastLight.exe",files.Any(f=>f.Path.Equals(Manifest.Redist,StringComparison.OrdinalIgnoreCase))?Manifest.Redist:null,
-            ["LastLight/Saved"],sources,files.ToArray());
+            ["LastLight/Saved"],sources,key?.Info,files.ToArray());
         m.Check(local);Safe.Write(Path.Combine(github,"manifest.json"),m);
         return m;
     }
@@ -52,19 +53,24 @@ public static class Pack
         if(Safe.Hash(Safe.At(output,"github/"+Manifest.Exe))!=m.Launcher.Sha256)throw new InvalidDataException("Launcher hash mismatch.");
         return m;
     }
-    public static Manifest Verify(string output,bool local=false){
+    static byte[] Plain(string output,Part p,Locker? key){
+        var bytes=File.ReadAllBytes(Safe.At(output,Locker.Place(key,p.Sha256)));
+        if(key!=null)bytes=key.Open(p.Sha256,bytes);
+        if(bytes.Length!=p.Size||Convert.ToHexStringLower(SHA256.HashData(bytes))!=p.Sha256)throw new InvalidDataException("Part is missing or damaged.");
+        return bytes;
+    }
+    static void Fits(Manifest m,Locker? key){
+        if(m.Lock==null?key!=null:key?.Fits(m.Lock)!=true)throw new AccessDenied();
+    }
+    public static Manifest Verify(string output,Locker? key,bool local=false){
         output=Safe.Root(output);
-        var m=Load(output,local);
+        var m=Load(output,local);Fits(m,key);
         var temp=Path.Combine(output,"verify-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(temp);
         foreach(var file in m.Files){
             var path=Safe.At(temp,file.Path);
             using(var dest=Safe.Create(path)){
-                foreach(var p in file.Parts){
-                    var part=Safe.At(output,"nas/"+Safe.Key(p.Sha256));
-                    if(!Safe.Matches(part,p.Size,p.Sha256))throw new InvalidDataException("Part is missing or damaged.");
-                    using var stream=File.OpenRead(part);stream.CopyTo(dest);
-                }
+                foreach(var p in file.Parts)dest.Write(Plain(output,p,key));
             }
             if(!Safe.Matches(path,file.Size,file.Sha256))throw new InvalidDataException("Rebuilt file differs from its original hash.");
             File.Delete(path);
@@ -73,35 +79,74 @@ public static class Pack
         Directory.Delete(temp);
         return m;
     }
-    public static int Copy(string output,string to,bool local=false){
+    // A second copy of the parts for the archive. Never overwrites, never deletes.
+    public static int Copy(string output,string to,Locker? key,bool local=false){
         output=Safe.Root(output);to=Safe.Root(to);
-        if(Safe.Within(output,to)||Safe.Within(to,output))throw new IOException("Use a separate NAS folder.");
-        var m=Verify(output,local);
+        if(Safe.Within(output,to)||Safe.Within(to,output))throw new IOException("Use a separate folder.");
+        var m=Verify(output,key,local);
         int count=0;
         foreach(var p in m.Files.SelectMany(f=>f.Parts).Distinct()){
-            var key=Safe.Key(p.Sha256);
-            var dest=Safe.At(to,key);
+            var place=Locker.Place(key,p.Sha256);
+            string from=Safe.At(output,place),dest=Safe.At(to,place),hash=Safe.Hash(from);
+            long size=new FileInfo(from).Length;
             if(!File.Exists(dest)){
                 Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
                 var pending=dest+"."+Guid.NewGuid().ToString("N")+".partial";
-                File.Copy(Safe.At(output,"nas/"+key),pending);
-                if(!Safe.Matches(pending,p.Size,p.Sha256))throw new IOException("NAS write failed. Check the storage.");
+                File.Copy(from,pending);
+                if(!Safe.Matches(pending,size,hash))throw new IOException("Writing failed. Check the storage.");
                 File.Move(pending,dest);count++;
             }
-            if(!Safe.Matches(dest,p.Size,p.Sha256))throw new InvalidDataException("NAS part is damaged. Nothing was overwritten.");
+            if(!Safe.Matches(dest,size,hash))throw new InvalidDataException("A part there is damaged. Nothing was overwritten.");
         }
-        Safe.Write(Path.Combine(output,"copied.json"),Safe.Hash(Safe.At(output,"github/manifest.json")));
         return count;
     }
-    public static void Publish(string output,string repo){
+    static string Gh(params string[] args){
+        var cli=new ProcessStartInfo("gh"){UseShellExecute=false,RedirectStandardOutput=true};
+        foreach(var a in args)cli.ArgumentList.Add(a);
+        using var proc=Process.Start(cli)!;
+        var text=proc.StandardOutput.ReadToEnd();proc.WaitForExit();
+        if(proc.ExitCode!=0)throw new IOException("GitHub said no to: gh "+string.Join(' ',args.Take(3)));
+        return text;
+    }
+    // Name, size and SHA-256 of everything that lies in one release.
+    static Dictionary<string,(long Size,string Hash)> Assets(string repo,string tag){
+        var id=Gh("api","repos/"+repo+"/releases/tags/"+tag,"--jq",".id").Trim();
+        var text=Gh("api","--paginate","repos/"+repo+"/releases/"+id+"/assets?per_page=100","--jq",".[]|select(.state==\"uploaded\")|[.name,(.size|tostring),(.digest//\"\")]|@tsv");
+        return text.Split('\n',StringSplitOptions.RemoveEmptyEntries).Select(x=>x.TrimEnd('\r').Split('\t')).ToDictionary(x=>x[0],x=>(long.Parse(x[1]),x[2]));
+    }
+    public static string FilesTag(Manifest m,string repo){
+        var start="https://github.com/"+repo+"/releases/download/";
+        var tag=m.Sources[0].StartsWith(start,StringComparison.Ordinal)?m.Sources[0][start.Length..].TrimEnd('/'):"";
+        if(!System.Text.RegularExpressions.Regex.IsMatch(tag,@"\Afiles-[0-9]+\z"))throw new InvalidDataException("The first source must be "+start+"files-1");
+        return tag;
+    }
+    // Locked parts go up first and are compared. Only then the version itself is laid down as a draft.
+    public static int Publish(string output,string repo,Locker key){
         Safe.Repository(repo);output=Safe.Root(output);
-        var m=Verify(output);
-        var manifest=Safe.At(output,"github/manifest.json");
-        if(Safe.Read<string>(Safe.At(output,"copied.json"))!=Safe.Hash(manifest))throw new IOException("Run copy for this version first.");
-        var cli=new ProcessStartInfo("gh.exe"){UseShellExecute=false};
-        foreach(string a in new[]{"release","create","v"+m.Game,"--draft","--repo",repo,"--title","Last Light Outpost "+m.Game,
-            "--notes-file",Safe.At(output,"github/notes.md"),manifest,Safe.At(output,"github/"+Manifest.Exe)})cli.ArgumentList.Add(a);
-        using var proc=Process.Start(cli)!;proc.WaitForExit();
-        if(proc.ExitCode!=0)throw new IOException("GitHub CLI could not create the draft.");
+        var m=Verify(output,key);
+        var tag=FilesTag(m,repo);
+        var tags=Gh("api","--paginate","repos/"+repo+"/releases?per_page=100","--jq",".[].tag_name").Split('\n').Select(x=>x.Trim()).ToHashSet();
+        if(tags.Contains("v"+m.Game))throw new IOException("This version is on GitHub already.");
+        if(!tags.Contains(tag))Gh("release","create",tag,"--repo",repo,"--prerelease","--latest=false","--title","Game files (locked)",
+            "--notes","The launcher fetches these by itself. They are locked and of no use on their own.");
+        var parts=m.Files.SelectMany(f=>f.Parts).Distinct().Select(p=>Safe.At(output,Locker.Place(key,p.Sha256))).ToArray();
+        void Compare(string file,(long Size,string Hash) there){
+            if(there.Size!=new FileInfo(file).Length||there.Hash!="sha256:"+Safe.Hash(file))throw new InvalidDataException("A part on GitHub differs from the one here: "+Path.GetFileName(file));
+        }
+        var have=Assets(repo,tag);
+        var missing=parts.Where(p=>!have.ContainsKey(Path.GetFileName(p))).ToArray();
+        if(have.Count+missing.Length>1000)throw new IOException("This store is full. Prepare again with the next files number first and this one as second source.");
+        foreach(var group in missing.Chunk(8)){
+            Gh(["release","upload",tag,"--repo",repo,..group]);
+            Console.WriteLine($"  {Array.IndexOf(missing,group[^1])+1} of {missing.Length} parts are up");
+        }
+        have=Assets(repo,tag);
+        foreach(var p in parts){
+            if(!have.TryGetValue(Path.GetFileName(p),out var there))throw new InvalidDataException("A part did not arrive.");
+            Compare(p,there);
+        }
+        Gh("release","create","v"+m.Game,"--draft","--repo",repo,"--title","Last Light Outpost "+m.Game,
+            "--notes-file",Safe.At(output,"github/notes.md"),Safe.At(output,"github/manifest.json"),Safe.At(output,"github/"+Manifest.Exe));
+        return missing.Length;
     }
 }

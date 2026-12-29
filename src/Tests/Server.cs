@@ -11,7 +11,6 @@ sealed class Server:IDisposable
     public volatile string Release="";
     public volatile string Nas="";
     public volatile bool Offline=false,Corrupt=false,Drop=false;
-    public volatile string? Auth=null;
     public ConcurrentDictionary<string,int> Hits=new();
     int active;
     public int Peak;
@@ -28,15 +27,18 @@ sealed class Server:IDisposable
             await using var s=c.GetStream();
             using var reader=new StreamReader(s,Encoding.ASCII,leaveOpen:true);
             var path=(await reader.ReadLineAsync())!.Split(' ')[1].TrimStart('/');
-            string? a=null;
-            while(await reader.ReadLineAsync() is {Length:>0} line)
-                if(line.StartsWith("Authorization: Basic "))a=line[21..];
+            while(await reader.ReadLineAsync() is {Length:>0}){}
             async Task Send(string status,long length)=>await s.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {status}\r\nConnection: close\r\nContent-Length: {length}\r\n\r\n"));
             if(Offline||path.StartsWith("down/")){await Send("503 Offline",0);return;}
-            bool part=path.StartsWith("parts/")&&System.Text.RegularExpressions.Regex.IsMatch(path,"^parts/[a-f0-9]{2}/[a-f0-9]{64}$");
+            // Like GitHub: the address of a file only points on to the place where it really lies.
+            if(path.StartsWith("files-1/")){
+                await s.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 302 Found\r\nConnection: close\r\nContent-Length: 0\r\nLocation: "+Url+"/parts/"+path[8..]+"?signed=yes\r\n\r\n"));return;
+            }
+            path=path.Split('?')[0];
+            bool part=System.Text.RegularExpressions.Regex.IsMatch(path,"^parts/([a-f0-9]{2}/)?[a-f0-9]{64}$");
             if(!part && path is not ("manifest.json" or Manifest.Exe or "notes.md")){await Send("404 Missing",0);return;}
-            if(part&&Auth!=null&&a!=Convert.ToBase64String(Encoding.UTF8.GetBytes(Auth))){await Send("401 Unauthorized",0);return;}
             var file=Safe.At(part?Nas:Path.Combine(Release,"github"),path);
+            if(!File.Exists(file)){await Send("404 Missing",0);return;}
             using var input=File.OpenRead(file);
             await Send("200 OK",input.Length);
             if(!part){await input.CopyToAsync(s);return;}

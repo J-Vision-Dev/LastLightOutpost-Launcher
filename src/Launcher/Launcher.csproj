@@ -3,10 +3,12 @@
     <AssemblyName>LastLightLauncher</AssemblyName>
     <OutputType>WinExe</OutputType>
     <UseWPF>true</UseWPF>
+    <ApplicationIcon>icon.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Core/Core.csproj"/>
     <Resource Include="background.png"/>
+    <Resource Include="icon.ico"/>
     <EmbeddedResource Include="../Fake/bin/demo/LastLight.exe" LogicalName="fake.exe" Condition="Exists('../Fake/bin/demo/LastLight.exe')"/>
     <Compile Include="../Tests/Server.cs" Link="DemoServer.cs"/>
     <EmbeddedResource Include="../../licenses/*.txt"/>

@@ -34,8 +34,8 @@ sealed class Demo:IDisposable
         Add("version.txt",Encoding.UTF8.GetBytes(version));
         var bytes=new byte[8*1024*1024];new Random(420).NextBytes(bytes);Add("LastLight/Content/Paks/terrain.pak",bytes);
         new Random(420+number).NextBytes(bytes);Add("LastLight/Content/Paks/camp.pak",bytes);
-        var m=new Manifest(1,version,DateTime.UtcNow.ToString("yyyy-MM-dd"),new(Safe.VersionOf(Environment.ProcessPath!),Safe.Hash(Environment.ProcessPath!)),
-            "LastLight.exe",null,["LastLight/Saved"],[Url],files.ToArray());
+        var m=new Manifest(2,version,DateTime.UtcNow.ToString("yyyy-MM-dd"),new(Safe.VersionOf(Environment.ProcessPath!),Safe.Hash(Environment.ProcessPath!)),
+            "LastLight.exe",null,["LastLight/Saved"],[Url],null,files.ToArray());
         m.Check(true);
         Safe.Write(Path.Combine(github,"manifest.json"),m);
         server.Release=release;

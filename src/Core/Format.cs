@@ -8,7 +8,7 @@ public record Part(string Sha256, int Size);
 public record GameFile(string Path, long Size, string Sha256, Part[] Parts);
 public record Binary(string Version, string Sha256);
 public record Manifest(int Format,string Game,string Date,Binary Launcher,string Start,string? Prerequisites,
-    string[] Keep,string[] Sources,GameFile[] Files)
+    string[] Keep,string[] Sources,LockInfo? Lock,GameFile[] Files)
 {
     public const string Redist="Engine/Extras/Redist/en-us/UEPrereqSetup_x64.exe";
     public const string Exe="LastLightLauncher.exe";
@@ -17,11 +17,12 @@ public record Manifest(int Format,string Game,string Date,Binary Launcher,string
     {
         static bool Hash(string s)=>s!=null && Regex.IsMatch(s,@"\A[a-f0-9]{64}\z");
         static bool Ver(string s)=>Version.TryParse(s,out var v) && v.Build>=0 && v.Revision<0 && v.ToString()==s;
-        if(Format!=1 || !Ver(Game) || !DateOnly.TryParseExact(Date,"yyyy-MM-dd",out _) ||
+        if(Format!=2 || !Ver(Game) || !DateOnly.TryParseExact(Date,"yyyy-MM-dd",out _) ||
            Launcher==null || !Ver(Launcher.Version) || !Hash(Launcher.Sha256) || Start!="LastLight.exe" ||
            Prerequisites is not (null or Redist) || Keep==null || !Keep.SequenceEqual(["LastLight/Saved"]) ||
            Sources is not {Length:>0} || Files is not {Length:>0}) throw new InvalidDataException("Invalid release information.");
         foreach(var s in Sources) Safe.Address(s,local);
+        if(Lock==null?!local:!Hash(Lock.Check)||Lock.Rounds is <Locker.Rounds or >5000000)throw new InvalidDataException("The release is not locked properly.");
         var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var sizes=new Dictionary<string,int>();
         foreach(var f in Files){
