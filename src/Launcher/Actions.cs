@@ -130,13 +130,16 @@ public partial class MainWindow
                 var file=m.Files.Single(f=>f.Path.Equals(setup,StringComparison.OrdinalIgnoreCase));
                 if(prefs.Prereq!=file.Sha256){
                     var path=Safe.At(root,setup);
-                    bool installed=Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64","Installed",0) is 1 &&
-                        File.Exists(Path.Combine(Environment.SystemDirectory,"XINPUT1_3.dll"));
-                    if(!installed&&Confirm("Game components","Unreal may need Microsoft components to start. Windows may ask for permission to run the included setup.","Run setup")){
+                    const string runtime=@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64";
+                    int Num(string n)=>Registry.GetValue(runtime,n,0) as int? ??0;
+                    // The game wants Microsoft's runtime at least as new as the one that comes with it.
+                    var need=FileVersionInfo.GetVersionInfo(path);
+                    bool installed=Num("Installed")==1&&new Version(Num("Major"),Num("Minor"),Num("Bld"))>=new Version(need.FileMajorPart,need.FileMinorPart,need.FileBuildPart);
+                    if(!installed&&Confirm("Game components","The game needs a small Microsoft component (Visual C++). It comes with the game. Windows will ask for permission to install it.","Run setup")){
                         if(!Safe.Matches(path,file.Size,file.Sha256))throw new InvalidDataException();
-                        using var proc=Process.Start(new ProcessStartInfo(path){UseShellExecute=true,WorkingDirectory=root})!;
+                        using var proc=Process.Start(new ProcessStartInfo(path){UseShellExecute=true,WorkingDirectory=root,Arguments="/install /passive /norestart"})!;
                         await proc.WaitForExitAsync();
-                        if(proc.ExitCode is not (0 or 3010))throw new IOException("Setup did not finish.");
+                        if(proc.ExitCode is not (0 or 3010 or 1638))throw new IOException("Setup did not finish.");
                         prefs=prefs with{Prereq=file.Sha256};Safe.Write(PrefsPath,prefs);
                     }
                 }

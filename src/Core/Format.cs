@@ -10,7 +10,7 @@ public record Binary(string Version, string Sha256);
 public record Manifest(int Format,string Game,string Date,Binary Launcher,string Start,string? Prerequisites,
     string[] Keep,string[] Sources,LockInfo? Lock,GameFile[] Files)
 {
-    public const string Redist="Engine/Extras/Redist/en-us/UEPrereqSetup_x64.exe";
+    public const string Redist="Engine/Extras/Redist/en-us/vc_redist.x64.exe";
     public const string Exe="LastLightLauncher.exe";
     public const int MaxPart=64*1024*1024;
     public void Check(bool local=false)

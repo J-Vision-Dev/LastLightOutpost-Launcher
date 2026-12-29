@@ -33,7 +33,7 @@ internal class Program
             await inst.Apply(inst.PlanFor(Pack.Load(args[2],true),inst.Installed!.Root));return;
         }
         if(args[0]=="feed"){    // hands out one prepared release to a launcher built with LOCAL_FEED
-            using var feed=new Server(47862){Release=Path.GetFullPath(args[1]),Nas=Path.GetFullPath(args[1])};
+            using var feed=new Server(47862){Release=Path.GetFullPath(args[1]),Nas=Path.GetFullPath(args.Length>3?args[3]:args[1])};
             Console.WriteLine("Serving "+feed.Url);await Task.Delay(TimeSpan.FromMinutes(args.Length>2?int.Parse(args[2]):60));return;
         }
         bool serve=args[0]=="serve";
