@@ -36,6 +36,14 @@ internal class Program
             using var feed=new Server(47862){Release=Path.GetFullPath(args[1]),Nas=Path.GetFullPath(args.Length>3?args[3]:args[1])};
             Console.WriteLine("Serving "+feed.Url);await Task.Delay(TimeSpan.FromMinutes(args.Length>2?int.Parse(args[2]):60));return;
         }
+        if(args[0]=="cut"){     // how much of a file is new after 12345 bytes were put in at each of the given places (MB)
+            var parts=new Dictionary<string,int>();int all=0;long now=0,fresh=0;var clock=Stopwatch.StartNew();
+            string Sum(ReadOnlyMemory<byte> b)=>Convert.ToHexStringLower(SHA256.HashData(b.Span));
+            using(var s=File.OpenRead(args[1]))foreach(var b in Cutter.Parts(s)){parts.TryAdd(Sum(b),b.Length);all++;}
+            var took=clock.Elapsed.TotalSeconds;int most=parts.Values.Max();
+            using(var s=new Grown(args[1],args[2..].Select(x=>long.Parse(x)*1048576).ToArray()))foreach(var b in Cutter.Parts(s)){now+=b.Length;if(!parts.ContainsKey(Sum(b)))fresh+=b.Length;}
+            Console.WriteLine($"{all} parts, the largest {most/1048576} MB, cut in {took:0} s; after {args.Length-2} changes {fresh/1048576} of {now/1048576} MB are new");return;
+        }
         bool serve=args[0]=="serve";
         string work=Path.GetFullPath(args[1]);
         Directory.CreateDirectory(work);
@@ -187,6 +195,35 @@ internal class Program
         var mirrors=m3 with{Sources=[server.Url+"/down",server.Url+"/files-1"]};
         await engine.Apply(engine.PlanFor(mirrors,skip));
         Assert(StartFake(skip)==0&&File.ReadAllText(Path.Combine(skip,"version.txt"))=="0.0.3","Skip 1 to 3 via fallback mirror");
+        // The way it goes with a real new version: the one big file gets longer near its start, a file goes, another comes.
+        string bigger=FileAt(big),longer=bigger+".new";
+        using(var from=File.OpenRead(bigger))using(var to=Safe.Create(longer)){
+            Safe.CopyBytes(from,to,30*1048576,default);to.Write(RandomNumberGenerator.GetBytes(12345));Safe.CopyBytes(from,to,from.Length-from.Position,default);
+        }
+        File.Move(longer,bigger,true);File.Delete(FileAt("unchanged.pak"));RandomFile(FileAt("fresh.pak"),1);
+        var m4=Pack.Prepare(game,"0.0.4",Path.Combine(work,"sample.md"),[server.Url+"/files-1"],launcher,Release(4),key,true);
+        Pack.Copy(Release(4),nas,key,true);
+        var shifted=engine.PlanFor(m4,skip);
+        Assert(shifted.DownloadSize<=2*Cutter.Most+1048576&&shifted.DownloadSize<60*1048576,"What only moved is not downloaded again ("+shifted.DownloadSize/1048576+" of "+m4.Files.Sum(f=>f.Size)/1048576+" MB)");
+        Assert(shifted.Delete.SequenceEqual(["unchanged.pak"]),"Only the file that is gone from the game is to be deleted");
+        // The same for a game that was installed when files were still cut every 64 MB
+        var index=Path.Combine(data,"installed.json");
+        var have=Safe.Read<Install>(index);
+        var coarse=have.Game with{Files=have.Game.Files.Select(f=>{
+            using var s=File.OpenRead(Path.Combine(skip,f.Path));List<Part> list=[];var block=new byte[Manifest.MaxPart];int n;
+            while((n=s.ReadAtLeast(block,block.Length,false))>0)list.Add(new(Convert.ToHexStringLower(SHA256.HashData(block.AsSpan(0,n))),n));
+            return f with{Parts=[..list]};
+        }).ToArray()};
+        Safe.Write(index,have with{Game=coarse});
+        engine=new Installer(data,net,true);
+        Assert(engine.Installed!.Game.Files.Any(Cutter.Fixed)&&engine.PlanFor(m4,skip).DownloadSize==shifted.DownloadSize,"Nor after a version that was cut the old way");
+        var extra=Path.Combine(skip,"LastLight","Saved","mine.sav");Directory.CreateDirectory(Path.GetDirectoryName(extra)!);File.WriteAllText(extra,"mine");
+        await engine.Apply(engine.PlanFor(m4,skip));
+        Assert(m4.Files.All(f=>Safe.Matches(Path.Combine(skip,f.Path),f.Size,f.Sha256))&&!File.Exists(Path.Combine(skip,"unchanged.pak"))&&File.ReadAllText(extra)=="mine"
+            &&!Directory.EnumerateDirectories(skip,".llo-*").Any(),"Update leaves the new version whole, the old file gone, saves alone and nothing lying about");
+        Assert(Signature.Good(args[4]),"A signed program is recognised");
+        Assert(!Signature.Good(args[2])&&!Signature.Good(launcher),"Unsigned programs are recognised");
+        await Refused<InvalidDataException>(()=>Task.Run(()=>Pack.Prepare(game,"0.0.5",Path.Combine(work,"sample.md"),["https://github.com/a/b/releases/download/files-1"],launcher,Release(5),key)),"A real release with unsigned programs is refused");
         await Refused<InvalidDataException>(()=>net.Launcher(server.Url+"/manifest.json",Path.Combine(work,"invalid.exe"),m1.Launcher.Sha256,default),"Invalid launcher download refused");
         var conflict=Safe.At(nas,Locker.Place(key,m1.Files.First(f=>f.Path=="version.txt").Parts[0].Sha256));
         File.WriteAllText(conflict,"damaged");
@@ -194,4 +231,25 @@ internal class Program
         Assert(File.ReadAllText(conflict)=="damaged","Existing NAS data never overwritten");
         Console.WriteLine($"Completed {count} checks.");
     }
+}
+// A file with something put in at some places, without writing it anywhere.
+sealed class Grown(string path,long[] at):Stream
+{
+    readonly FileStream file=File.OpenRead(path);
+    readonly Queue<long> places=new(at.Order());
+    byte[] put=[];int given;
+    public override int Read(byte[] b,int o,int n)=>Read(b.AsSpan(o,n));
+    public override int Read(Span<byte> b){
+        if(given<put.Length){int k=Math.Min(b.Length,put.Length-given);put.AsSpan(given,k).CopyTo(b);given+=k;return k;}
+        if(places.TryPeek(out var next)){
+            if(file.Position==next){places.Dequeue();put=RandomNumberGenerator.GetBytes(12345);given=0;return Read(b);}
+            b=b[..(int)Math.Min(b.Length,next-file.Position)];
+        }
+        return file.Read(b);
+    }
+    protected override void Dispose(bool on){file.Dispose();base.Dispose(on);}
+    public override bool CanRead=>true;public override bool CanSeek=>false;public override bool CanWrite=>false;
+    public override long Length=>throw new NotSupportedException();public override long Position{get=>throw new NotSupportedException();set=>throw new NotSupportedException();}
+    public override void Flush(){}public override long Seek(long a,SeekOrigin b)=>throw new NotSupportedException();
+    public override void SetLength(long v)=>throw new NotSupportedException();public override void Write(byte[] b,int o,int n)=>throw new NotSupportedException();
 }

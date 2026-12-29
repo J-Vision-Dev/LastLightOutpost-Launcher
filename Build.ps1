@@ -23,7 +23,7 @@ if ($Test) {
     Write-Output "Test area $run"
     Invoke-BuildTool dotnet @('build','src/Tests','-c','Release')
     $testExe = '.\src\Tests\bin\Release\net10.0-windows\Tests.exe'
-    Invoke-BuildTool $testExe @('check',"$run\transfer",$fake,'bin\LastLightLauncher.exe')
+    Invoke-BuildTool $testExe @('check',"$run\transfer",$fake,'bin\LastLightLauncher.exe',(Get-Command dotnet).Source)
     Invoke-BuildTool dotnet @('build','src/Launcher','-c','Release','-p:DefineConstants=UI_CHECK')
     Invoke-BuildTool dotnet @('src/Launcher/bin/Release/net10.0-windows/LastLightLauncher.dll',"$run\interface")
     foreach ($version in '1.0.0','1.0.1') {

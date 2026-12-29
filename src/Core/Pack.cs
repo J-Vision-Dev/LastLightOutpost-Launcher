@@ -20,23 +20,24 @@ public static class Pack
             throw new IOException("Use a new output folder separate from the packaged game.");
         foreach(string s in sources)Safe.Address(s,local);
         if(!File.Exists(Path.Combine(game,"LastLight.exe"))||!File.Exists(launcher)||!File.Exists(notes))throw new FileNotFoundException("Check game, launcher and notes paths.");
+        if(!local){
+            var bare=Signature.Missing(Walk(game,game).Select(f=>Safe.At(game,f)).Append(launcher));
+            if(bare.Length>0)throw new InvalidDataException("Windows would stop these on some computers. Sign them first: "+string.Join(", ",bare.Select(Path.GetFileName)));
+        }
         var github=Path.Combine(output,"github");
         Directory.CreateDirectory(github);
-        var buffer=new byte[Manifest.MaxPart];
         List<GameFile> files=[];
         foreach(var rel in Walk(game,game)){
             using var input=File.OpenRead(Safe.At(game,rel));
             using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             List<Part> parts=[];
-            while(true){
-                int n=input.ReadAtLeast(buffer,buffer.Length,false);
-                if(n==0)break;
-                var bytes=buffer.AsSpan(0,n);
+            foreach(var piece in Cutter.Parts(input)){
+                var bytes=piece.Span;
                 hash.AppendData(bytes);
                 string id=Convert.ToHexStringLower(SHA256.HashData(bytes));
                 var file=Safe.At(output,Locker.Place(key,id));
                 if(!File.Exists(file)){using var dest=Safe.Create(file);dest.Write(key==null?bytes:key.Close(id,bytes));}
-                parts.Add(new(id,n));
+                parts.Add(new(id,bytes.Length));
             }
             files.Add(new(rel,input.Length,Convert.ToHexStringLower(hash.GetHashAndReset()),parts.ToArray()));
         }

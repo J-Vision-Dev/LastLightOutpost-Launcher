@@ -105,6 +105,18 @@ public sealed class Installer
                     pos+=p.Size;
                 }
             }
+            foreach(var f in old.Game.Files.Where(Cutter.Fixed)){
+                if(needed.All(p=>reuse.ContainsKey(p.Sha256)))break;
+                string path=Safe.At(Safe.GameRoot(old.Root),f.Path);
+                if(!File.Exists(path))continue;
+                using var input=File.OpenRead(path);
+                long pos=0;
+                foreach(var piece in Cutter.Parts(input,token)){
+                    var sum=Convert.ToHexStringLower(SHA256.HashData(piece.Span));
+                    if(wanted.Contains(sum))reuse.TryAdd(sum,new(path,pos));
+                    pos+=piece.Length;
+                }
+            }
         }
         foreach(var p in needed){
             var cached=Slot(w,"cache",p.Sha256);
