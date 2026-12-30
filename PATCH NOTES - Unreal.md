@@ -2,6 +2,112 @@
 
 Newest first. The browser game has its own notes.
 
+## Unreal 0.9 - 30 December 2026
+
+The farm, and zombies that climb stairs.
+
+**New places**
+- Farm in the south-west: farm road, fields, and a farmhouse with an upstairs you can walk through.
+- Two barns and a silo further along the same road, with a hayloft you reach by ladder.
+- Three zombies live at each of them, and a little more come every three days.
+
+**Zombies**
+- They climb stairs now: up to the farmhouse bedrooms, the flat in town and the upstairs of the corner shop, and down again after you. The hayloft is out of their reach, but they beat at what holds you up.
+- They no longer get caught for good on low branches, fences and corners. If one is held up, it looks for another way round. This was in 0.8 too, for example at the hardware yard.
+
+**Fixed**
+- The lamps on the hardware shop's porch hung at head height; they hang higher now.
+
+**Checked**
+- The finished game itself: every road walked as far as the land goes, in and out of each place, the stairs up and down with zombies behind, 122 spots where a zombie could get caught, gate, climbing, fights, nights, walls, saving and loading, the menu, the walk from the camp to the town, and two players together on this computer.
+- 115 to 118 frames a second at the farm and the barns, 86 at the hardware yard, at 2560 x 1440 and without zombies.
+
+**Still open**
+- Nothing to pick up in the new places yet.
+- A straight edge shows between the green verge and the gas station's lot.
+- Alt+Tab has not been tried by hand yet.
+
+## Unreal 0.8 - 30 December 2026
+
+The valley grows to the south and the west.
+
+**New places**
+- Gas station on the highway west of the camp: forecourt, shop, garage and back door, with a way in from the road at both ends.
+- Hardware yard behind it: open gate, porch, shop and roller door.
+- Caravans on the lake road south of the camp: a caravan and a mobile home you can walk into.
+- River crossing: clear, shallow water you can wade through.
+- The highway now runs on past the gas station until a landslide ends it. New too: the forest road, the start of the farm road and the lake road.
+- Zombies live in the new places and get a little more every three days.
+
+**Fixed**
+- At the broken bridge no zombie appears before your eyes any more.
+- No grass grows in the skips and dumpsters.
+- Nobody walks off the end of the land.
+
+**Checked**
+- The finished game itself: every new road walked as far as the land goes, in and out of each new place, 102 tries to get past the edge, zombies waking and finding their way in the new places, gate, climbing, fights, nights, walls, saving and loading, the menu, the walk from the camp to the town, and two players together on this computer.
+- 94 to 106 frames a second at 2560 x 1440 at the highest quality, without zombies.
+
+**Still open**
+- Nothing to pick up in the new places yet.
+- A straight edge shows between the green verge and the gas station's lot.
+- Alt+Tab has not been tried by hand yet.
+
+## Unreal 0.7.1 - 30 December 2026
+
+Zombies you can hear, and a menu on Escape.
+
+**New**
+- Zombies cry out when you hit them and once more when they die, women and men with voices of their own.
+- They call out when they notice you. In a pack one is first, and at most two join in.
+- You hear their feet on the ground they walk on. Crawlers drag themselves along.
+- Escape opens a menu: back to the game, options, to the start screen, quit. Alone the game stands still; with a friend it goes on.
+- Sound: everything, guns and hits, zombies, steps, surroundings.
+- Picture: borderless, full screen or window, resolution, quality, sharpness, V-sync, most frames a second, brightness, width of view, FPS counter. A picture you cannot see goes back by itself after 15 seconds.
+- Controls: mouse speed, mouse speed when aiming, mouse up looks down, and a page with all the keys.
+- The first start finds the quality that suits the computer.
+
+**Fixed**
+- Leaving the game's window lets go of all keys and the mouse, and the click that brings you back fires no shot.
+
+**Checked**
+- The finished game itself: the whole menu, the sounds on seven grounds, gate, climbing, fights, nights, walls, saving and loading, the road from the camp to the town, and two players together on this computer.
+
+**Still open**
+- Alt+Tab has not been tried by hand yet.
+- Nobody has judged the zombie, step and gate sounds by ear yet.
+- By day birds and wind nearly cover a single zombie's steps from 15 metres away.
+- Keys cannot be changed yet.
+- Grass still grows in the skip.
+
+## Unreal 0.7 - 30 December 2026
+
+New zombies, a gate you work by hand, and the faults you showed in your pictures.
+
+**New**
+- All twenty kinds of zombie have a new, more real look: skin, hair, eyes and clothes.
+- The gate: push it open and shut and put the bar across. Left open at night, zombies walk in.
+- Climb on to cars and other low things with the jump key. Zombies come after you there.
+- New flames, embers and smoke at the camp fire.
+- Your steps and landings sound like the ground you walk on: grass, gravel, mud, road, wood, metal or tiles.
+- A counter at the top right shows how many pictures a second the game makes. F3 switches it on and off, and the game remembers it.
+
+**Fixed**
+- Zombies no longer appear inside closed houses, and they cannot bite through a wall.
+- Shade by day is no longer pitch black, in the alley, at the skip and by the stairs in Alder Cross.
+- The river is clear instead of blurred when you look down from the bridge.
+- Playing with a friend: aiming or sprinting was sometimes ignored on the friend's side.
+- A zombie in the river bed finds its way round the boulders.
+
+**Checked**
+- The finished game itself: gate, climbing, fights, nights, walls, saving and loading, the whole road from the camp to the town, and two players together, both on this computer.
+
+**Still open**
+- Nobody has judged the new step and gate sounds by ear yet: please listen.
+- The road outside the camp may be a little darker at night than before.
+- Grass still grows in the skip.
+- Coming next: zombies cry out when hit and when they notice you, and their steps can be heard; a menu on Escape with settings for sound, picture and controls.
+
 ## Unreal 0.6 - 29 December 2026
 
 A bigger view, and most of what you found while playing 0.5.

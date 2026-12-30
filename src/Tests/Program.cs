@@ -36,6 +36,41 @@ internal class Program
             using var feed=new Server(47862){Release=Path.GetFullPath(args[1]),Nas=Path.GetFullPath(args.Length>3?args[3]:args[1])};
             Console.WriteLine("Serving "+feed.Url);await Task.Delay(TimeSpan.FromMinutes(args.Length>2?int.Parse(args[2]):60));return;
         }
+        if(args[0]=="update"){  // update <new folder> <code file> <prepared release> <next one> ...: one install taken through real versions. "web": the latest one from GitHub
+            var home=Path.GetFullPath(args[1]);var place=Path.Combine(home,"game");
+            using var from=new Server();
+            using var line=new Transfer(true){Key=new Locker(File.ReadLines(args[2]).First(l=>l.Trim()!=""))};
+            var inst=new Installer(Path.Combine(home,"data"),line,true);
+            var mine=Path.Combine(place,"LastLight","Saved","SaveGames","mine.json");
+            foreach(var rel in args[3..]){
+                Manifest m;
+                if(rel=="web")m=await line.Latest("https://github.com/J-Vision-Dev/LastLightOutpost-Launcher/releases/latest/download/manifest.json",default);
+                else{
+                    var two=rel.Split('|');     // prepared release|game folder: its parts are no longer here and are cut again after its list
+                    from.Release=from.Nas=Path.GetFullPath(two[0]);m=Pack.Load(two[0],true) with{Sources=[from.Url+"/files-1"]};
+                    if(two.Length>1){
+                        from.Nas=Path.Combine(home,"parts-"+m.Game);
+                        foreach(var x in m.Files){
+                            using var whole=File.OpenRead(Safe.At(two[1],x.Path));
+                            foreach(var p in x.Parts){
+                                var bytes=new byte[p.Size];whole.ReadExactly(bytes);
+                                var to=Safe.At(from.Nas,Locker.Place(line.Key,p.Sha256));
+                                if(!File.Exists(to)){using var box=Safe.Create(to);box.Write(line.Key!.Close(p.Sha256,bytes));}
+                            }
+                        }
+                    }
+                }
+                var clock=Stopwatch.StartNew();var way=inst.PlanFor(m,place);
+                Console.WriteLine($"{m.Game}: {m.Files.Sum(x=>x.Size)/1048576} MB, to download {way.DownloadSize/1048576} MB in {way.Download.Length} parts, {way.Changed.Length} files change, {way.Delete.Length} go");
+                await inst.Apply(way);
+                Assert(m.Files.All(x=>Safe.Matches(Path.Combine(place,x.Path),x.Size,x.Sha256)),$"{m.Game} is whole after {clock.Elapsed.TotalSeconds:0} s");
+                var more=Directory.EnumerateFiles(place,"*",SearchOption.AllDirectories).Select(x=>Path.GetRelativePath(place,x).Replace('\\','/')).Except(m.Files.Select(x=>x.Path),StringComparer.OrdinalIgnoreCase).Where(x=>!x.StartsWith("LastLight/Saved/")).ToArray();
+                Assert(more.Length==0,"Nothing else lies about "+string.Join(", ",more));
+                if(File.Exists(mine))Assert(File.ReadAllText(mine)=="mine","The save is untouched");
+                else{Directory.CreateDirectory(Path.GetDirectoryName(mine)!);File.WriteAllText(mine,"mine");}
+            }
+            return;
+        }
         if(args[0]=="cut"){     // how much of a file is new after 12345 bytes were put in at each of the given places (MB)
             var parts=new Dictionary<string,int>();int all=0;long now=0,fresh=0;var clock=Stopwatch.StartNew();
             string Sum(ReadOnlyMemory<byte> b)=>Convert.ToHexStringLower(SHA256.HashData(b.Span));
@@ -224,6 +259,7 @@ internal class Program
         Assert(Signature.Good(args[4]),"A signed program is recognised");
         Assert(!Signature.Good(args[2])&&!Signature.Good(launcher),"Unsigned programs are recognised");
         await Refused<InvalidDataException>(()=>Task.Run(()=>Pack.Prepare(game,"0.0.5",Path.Combine(work,"sample.md"),["https://github.com/a/b/releases/download/files-1"],launcher,Release(5),key)),"A real release with unsigned programs is refused");
+        await Refused<InvalidDataException>(()=>Task.Run(()=>Pack.Prepare(game,"0.0.5",Path.Combine(work,"sample.md"),["https://github.com/a/b/releases/download/files-1"],launcher,Release(5),key,false,"0.0.4")),"An exception for one version does not count for another");
         await Refused<InvalidDataException>(()=>net.Launcher(server.Url+"/manifest.json",Path.Combine(work,"invalid.exe"),m1.Launcher.Sha256,default),"Invalid launcher download refused");
         var conflict=Safe.At(nas,Locker.Place(key,m1.Files.First(f=>f.Path=="version.txt").Parts[0].Sha256));
         File.WriteAllText(conflict,"damaged");

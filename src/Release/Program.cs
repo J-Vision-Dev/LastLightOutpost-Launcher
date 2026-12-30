@@ -20,7 +20,7 @@ try{
             }
             Console.WriteLine("A new code lies in the file."); break;
         case "prepare":
-            var m=Pack.Prepare(Get("game"),Get("version"),Get("notes"),options["--source"].ToArray(),Get("launcher"),output,Key(),local);
+            var m=Pack.Prepare(Get("game"),Get("version"),Get("notes"),options["--source"].ToArray(),Get("launcher"),output,Key(),local,options.TryGetValue("--unsigned",out var bare)?bare.Single():null);
             Console.WriteLine($"Prepared {m.Game} with {m.Files.Length} files."); break;
         case "verify": Console.WriteLine("Rebuilt and verified "+Pack.Verify(output,Key(),local).Game);break;
         case "copy":Console.WriteLine($"Copied {Pack.Copy(output,Get("to"),Key(),local)} new parts. All parts verified.");break;

@@ -13,7 +13,7 @@ public static class Pack
             else yield return rel;
         }
     }
-    public static Manifest Prepare(string game,string version,string notes,string[] sources,string launcher,string output,Locker? key,bool local=false){
+    public static Manifest Prepare(string game,string version,string notes,string[] sources,string launcher,string output,Locker? key,bool local=false,string? unsigned=null){
         if(key==null&&!local)throw new InvalidDataException("A release needs its access code.");
         game=Safe.Root(game);output=Safe.Root(output);
         if(Safe.Within(game,output)||Safe.Within(output,game)||Directory.Exists(output)&&Directory.EnumerateFileSystemEntries(output).Any())
@@ -22,7 +22,8 @@ public static class Pack
         if(!File.Exists(Path.Combine(game,"LastLight.exe"))||!File.Exists(launcher)||!File.Exists(notes))throw new FileNotFoundException("Check game, launcher and notes paths.");
         if(!local){
             var bare=Signature.Missing(Walk(game,game).Select(f=>Safe.At(game,f)).Append(launcher));
-            if(bare.Length>0)throw new InvalidDataException("Windows would stop these on some computers. Sign them first: "+string.Join(", ",bare.Select(Path.GetFileName)));
+            // The owner can let one version out unsigned, by its number (0.9.0, 30 December 2026). The next one is refused again.
+            if(bare.Length>0&&unsigned!=version)throw new InvalidDataException("Windows would stop these on some computers. Sign them first: "+string.Join(", ",bare.Select(Path.GetFileName)));
         }
         var github=Path.Combine(output,"github");
         Directory.CreateDirectory(github);
