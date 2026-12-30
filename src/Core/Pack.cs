@@ -116,10 +116,10 @@ public static class Pack
         var text=Gh("api","--paginate","repos/"+repo+"/releases/"+id+"/assets?per_page=100","--jq",".[]|select(.state==\"uploaded\")|[.name,(.size|tostring),(.digest//\"\")]|@tsv");
         return text.Split('\n',StringSplitOptions.RemoveEmptyEntries).Select(x=>x.TrimEnd('\r').Split('\t')).ToDictionary(x=>x[0],x=>(long.Parse(x[1]),x[2]));
     }
-    public static string FilesTag(Manifest m,string repo){
+    public static string FilesTag(Manifest m,string repo,int source=0){
         var start="https://github.com/"+repo+"/releases/download/";
-        var tag=m.Sources[0].StartsWith(start,StringComparison.Ordinal)?m.Sources[0][start.Length..].TrimEnd('/'):"";
-        if(!System.Text.RegularExpressions.Regex.IsMatch(tag,@"\Afiles-[0-9]+\z"))throw new InvalidDataException("The first source must be "+start+"files-1");
+        var tag=m.Sources[source].StartsWith(start,StringComparison.Ordinal)?m.Sources[source][start.Length..].TrimEnd('/'):"";
+        if(!System.Text.RegularExpressions.Regex.IsMatch(tag,@"\Afiles-[0-9]+\z"))throw new InvalidDataException("Every source must be "+start+"files-1, files-2 and so on");
         return tag;
     }
     // Locked parts go up first and are compared. Only then the version itself is laid down as a draft.
@@ -136,7 +136,10 @@ public static class Pack
             if(there.Size!=new FileInfo(file).Length||there.Hash!="sha256:"+Safe.Hash(file))throw new InvalidDataException("A part on GitHub differs from the one here: "+Path.GetFileName(file));
         }
         var have=Assets(repo,tag);
-        var missing=parts.Where(p=>!have.ContainsKey(Path.GetFileName(p))).ToArray();
+        // What an earlier store holds already stays there: the launcher asks one store after the other.
+        var older=new Dictionary<string,(long Size,string Hash)>();
+        for(int i=1;i<m.Sources.Length;i++)foreach(var a in Assets(repo,FilesTag(m,repo,i)))older.TryAdd(a.Key,a.Value);
+        var missing=parts.Where(p=>!have.ContainsKey(Path.GetFileName(p))&&!older.ContainsKey(Path.GetFileName(p))).ToArray();
         if(have.Count+missing.Length>1000)throw new IOException("This store is full. Prepare again with the next files number first and this one as second source.");
         foreach(var group in missing.Chunk(8)){
             Gh(["release","upload",tag,"--repo",repo,..group]);
@@ -144,7 +147,7 @@ public static class Pack
         }
         have=Assets(repo,tag);
         foreach(var p in parts){
-            if(!have.TryGetValue(Path.GetFileName(p),out var there))throw new InvalidDataException("A part did not arrive.");
+            if(!have.TryGetValue(Path.GetFileName(p),out var there)&&!older.TryGetValue(Path.GetFileName(p),out there))throw new InvalidDataException("A part did not arrive.");
             Compare(p,there);
         }
         Gh("release","create","v"+m.Game,"--draft","--repo",repo,"--title","Last Light Outpost "+m.Game,
